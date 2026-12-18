@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+/* dark: variant follows the .dark class on <html> (set by ThemeContext / the inline script in layout.js) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-brand: #0e7c86;
+  --color-brand-dark: #0a5b63;
+  --color-navy: #13293d;
+  --color-gold: #f5b50a;
+  --color-accent: #ff9900;
+
+  /* Semantic tokens – their dark values are set in the .dark block below */
+  --color-page: #eef1f3;
+  --color-surface: #ffffff;
+  --color-surface-2: #f8fafc;
+  --color-surface-3: #f1f5f9;
+  --color-line: #dde3e8;
+  --color-mute: #667583;
+  --color-heading: #13293d;
+  --color-ink: #1e293b;
+  --color-ink-2: #475569;
+  --color-photo: #f8fafc; /* product-photo tiles stay light in both modes */
+  --color-success: #15803d;
+  --color-success-bg: #dcfce7;
+  --color-warn: #b45309;
+  --color-warn-bg: #fef3c7;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fee2e2;
+  --color-info: #1d4ed8;
+  --color-info-bg: #dbeafe;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+}
+
+/* Screen only, so printing / saving as PDF is always light */
+@media screen {
+  .dark {
+    color-scheme: dark;
+    --color-brand: #14909b;
+    --color-navy: #0a1620;
+    --color-page: #0c1319;
+    --color-surface: #152029;
+    --color-surface-2: #1a2733;
+    --color-surface-3: #223242;
+    --color-line: #2b3c4c;
+    --color-mute: #8fa1b1;
+    --color-heading: #eaf0f6;
+    --color-ink: #d7e1ea;
+    --color-ink-2: #a9b8c6;
+    --color-success: #4ade80;
+    --color-success-bg: #12301f;
+    --color-warn: #fbbf24;
+    --color-warn-bg: #3a2a0a;
+    --color-danger: #f87171;
+    --color-danger-bg: #3b1414;
+    --color-info: #93c5fd;
+    --color-info-bg: #14284a;
+  }
+}
+
+/* Dialog entrance */
+@keyframes dialog-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dialog-pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
+.dialog-fade { animation: dialog-fade 0.15s ease-out; }
+.dialog-pop { animation: dialog-pop 0.18s ease-out; }
+
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+@media print {
+  html, body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

@@ -1,0 +1,17 @@
+# dependencies and build output
+node_modules
+.next
+out
+
+# Vercel and local environment files
+.vercel
+.env
+.env*.local
+
+# logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# internal planning document (not part of the website)
+JSS_Project_Estimate.xlsx
