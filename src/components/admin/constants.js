@@ -1,12 +1,10 @@
-export const ADMIN_CREDENTIALS = { user: "admin", pass: "admin123" }; // demo only – not real security
+import productImages from "@/lib/productImages.json";
+// Each admin section has its own URL.
+export const ADMIN_PATHS = { dash: "/admin", orders: "/admin/orders", products: "/admin/products", cats: "/admin/categories", customers: "/admin/customers", policies: "/admin/policies", settings: "/admin/settings" };
+export const ADMIN_SLUGS = { orders: "orders", products: "products", categories: "cats", customers: "customers", policies: "policies", settings: "settings" }; // URL segment -> tab key
+export const ADMIN_CREDENTIALS = { user: "admin", pass: "admin123" }; // shown on the login page for testing only; the real check is on the server
 export const ORDER_STATUSES = ["New", "Processing", "Delivered", "Cancelled"];
-export const PRODUCT_IMAGES = [
-  "cement", "tmt-steel", "steel-sheet", "cement-sheet", "color-sheet", "pvc-pipes", "ms-pipe", "hdpe-pipes", "chemical",
-  "water-tank", "diesel-pump", "honda-pump", "submersible", "openwell-pump", "flour-mill", "rice-mill", "generator",
-].map((i) => `/images/${i}.jpg`);
-
-// Friendly names for the dropdown: "/images/pvc-pipes.jpg" → "Pvc pipes"
-const imageLabel = (path) => { const n = path.split("/").pop().replace(".jpg", "").replace(/-/g, " "); return n[0].toUpperCase() + n.slice(1); };
-export const PRODUCT_IMAGE_OPTIONS = PRODUCT_IMAGES.map((value) => ({ value, label: imageLabel(value) }));
+// Stock pictures offered in the product form dropdown. They live in the Cloudinary folder (see src/lib/productImages.json).
+export const PRODUCT_IMAGE_OPTIONS = productImages;
 
 export const formatDate = (s) => new Date(s).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });

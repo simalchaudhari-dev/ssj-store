@@ -12,15 +12,15 @@ import NavLink from "./NavLink";
 const LINKS = [
   { href: "/", label: "Home" },
   { href: "/shop", label: "Products" },
-  { href: "/#about", label: "About us" },
+  { href: "/about", label: "About us" },
   { href: "/#contact", label: "Contact" },
 ];
 
 export default function SiteHeader({ phone, cartCount, onCart }) {
   const pathname = usePathname();
-  const { user } = useAuth();
+  const { user, role, logoutAdmin } = useAuth();
   const [open, setOpen] = useState(false);
-  const isActive = (href) => (href === "/" ? pathname === "/" : href === "/shop" ? pathname.startsWith("/shop") : false);
+  const isActive = (href) => (href === "/" ? pathname === "/" : href === "/shop" ? pathname.startsWith("/shop") : href === "/about" ? pathname === "/about" : false);
   const tel = `tel:${phone.replace(/\s/g, "")}`;
   const close = () => setOpen(false);
 
@@ -51,7 +51,9 @@ export default function SiteHeader({ phone, cartCount, onCart }) {
       {open && (
         <nav className="border-t border-line bg-surface px-4 py-2 md:hidden">
           {LINKS.map((l) => <NavLink key={l.label} mobile href={l.href} onClick={close}>{l.label}</NavLink>)}
-          {user
+          {role === "admin"
+            ? <><NavLink mobile href="/admin" onClick={close}>Admin panel</NavLink><button onClick={() => { close(); logoutAdmin(); }} className="block w-full px-3 py-2.5 text-left font-semibold text-danger">Log out</button></>
+            : user
             ? <NavLink mobile href="/account" onClick={close}>My account</NavLink>
             : <><NavLink mobile href="/login" onClick={close}>Log in</NavLink><NavLink mobile href="/register" onClick={close}>Register</NavLink></>}
           <Button href={tel} icon={LuPhoneCall} full className="mt-1">Call {phone}</Button>

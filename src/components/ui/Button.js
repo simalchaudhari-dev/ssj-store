@@ -1,6 +1,6 @@
 import { forwardRef } from "react";
 import Link from "next/link";
-import { LuLoaderCircle } from "react-icons/lu";
+import Loader from "./Loader";
 
 const VARIANTS = {
   gold: "bg-gold text-neutral-900",
@@ -24,7 +24,7 @@ const Button = forwardRef(function Button({ variant = "gold", size = "md", icon:
   const cls = `inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg font-semibold transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTS[variant]} ${SIZES[size]} ${full ? "w-full" : ""} ${className}`;
   const inner = (
     <>
-      {loading ? <LuLoaderCircle className="shrink-0 animate-spin" /> : Icon && <Icon className="shrink-0" />}
+      {loading ? <Loader size="xs" tone="current" label="Please wait" /> : Icon && <Icon className="shrink-0" />}
       {children}
     </>
   );

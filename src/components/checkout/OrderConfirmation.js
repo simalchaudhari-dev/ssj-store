@@ -1,8 +1,8 @@
 "use client";
+import { useEffect, useState } from "react";
 import { LuCircleCheck, LuPrinter } from "react-icons/lu";
-import { useShop } from "@/lib/ShopContext";
 import { fmt } from "@/lib/data";
-import { Button, Card, Container, EmptyState } from "../ui";
+import { Button, Card, Container, EmptyState, Loader } from "../ui";
 import Table from "../ui/Table";
 import PrintHeader from "../ui/PrintHeader";
 import { formatDate } from "../admin/constants";
@@ -12,14 +12,25 @@ const Row = ({ label, children }) => (
 );
 
 export default function OrderConfirmation({ orderId }) {
-  const { ready, orders } = useShop();
-  const o = orders.find((x) => x.id === orderId);
+  const [o, setO] = useState(null);
+  const [state, setState] = useState("loading"); // loading | ok | missing
 
-  if (!ready) return <Container className="py-20 text-center text-mute">Loading…</Container>;
-  if (!o) {
+  useEffect(() => {
+    let alive = true;
+    if (!orderId) { setState("missing"); return; }
+    let token = "";
+    try { token = sessionStorage.getItem(`jss_order_${orderId}`) || ""; } catch (e) { /* private mode */ }
+    fetch(`/api/orders/${encodeURIComponent(orderId)}${token ? `?token=${encodeURIComponent(token)}` : ""}`, { credentials: "same-origin" })
+      .then(async (r) => { const d = await r.json().catch(() => ({})); if (!alive) return; if (r.ok) { setO(d.order); setState("ok"); } else setState("missing"); })
+      .catch(() => alive && setState("missing"));
+    return () => { alive = false; };
+  }, [orderId]);
+
+  if (state === "loading") return <Container><Loader block label="Loading…" className="min-h-[40vh]" /></Container>;
+  if (state !== "ok") {
     return (
       <Container className="py-12">
-        <EmptyState title="Order not found" text={`We could not find order ${orderId || ""} in this browser.`} action={<Button variant="primary" href="/shop">Back to products</Button>} />
+        <EmptyState title="Order not found" text={`We could not find order ${orderId || ""}. If you ordered as a guest, open this page in the same browser you used to order, or log in.`} action={<Button variant="primary" href="/shop">Back to products</Button>} />
       </Container>
     );
   }

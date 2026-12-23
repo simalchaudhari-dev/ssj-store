@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { LuChevronDown, LuLogOut, LuReceipt, LuUser, LuUserRound } from "react-icons/lu";
+import { LuChevronDown, LuLayoutDashboard, LuLogOut, LuReceipt, LuShieldCheck, LuUser, LuUserRound } from "react-icons/lu";
 import { useAuth } from "@/lib/AuthContext";
 import { Button, IconButton } from "../ui";
 
@@ -9,7 +9,7 @@ const ITEM = "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py
 
 /* Header account control: Login / Register when signed out, an avatar dropdown when signed in. */
 export default function UserMenu() {
-  const { user, ready, logout } = useAuth();
+  const { user, admin, role, ready, logout, logoutAdmin } = useAuth();
   const [open, setOpen] = useState(false);
   const box = useRef(null);
 
@@ -23,6 +23,15 @@ export default function UserMenu() {
   }, [open]);
 
   if (!ready) return <span className="h-10 w-10" aria-hidden="true" />;
+
+  if (role === "admin") {
+    return (
+      <div className="flex items-center gap-2">
+        <Button href="/admin" variant="primary" icon={LuLayoutDashboard} className="h-10"><span className="hidden sm:inline">Admin panel</span></Button>
+        <IconButton icon={LuLogOut} label={`Log out (${admin.username})`} onClick={logoutAdmin} />
+      </div>
+    );
+  }
 
   if (!user) {
     return (

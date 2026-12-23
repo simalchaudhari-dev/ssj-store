@@ -1,4 +1,5 @@
 "use client";
+import Loader from "./Loader";
 import { useEffect, useMemo, useState } from "react";
 import { LuArrowDown, LuArrowUp, LuArrowUpDown, LuInbox } from "react-icons/lu";
 import Checkbox from "./Checkbox";
@@ -19,11 +20,12 @@ import EmptyState from "./EmptyState";
  * rows, rowKey (default "id")
  * selectable + selected (array of keys) + onSelectedChange(keys)   -> checkbox column (selects the visible page)
  * onRowClick(row), empty (text), paginate (default true), pageSize, pageSizes, initialSort {key, dir}
+ * loading -> shows the shared <Loader> instead of the empty message while data is being fetched
  * cardView (default true) -> false keeps the scrolling table on phones (for tiny tables)
  */
 export default function DataTable({
   columns, rows, rowKey = "id", selectable = false, selected = [], onSelectedChange, onRowClick,
-  empty = "Nothing to show.", paginate = true, pageSize = 10, pageSizes = [10, 25, 50], initialSort = null, cardView = true, className = "",
+  empty = "Nothing to show.", loading = false, paginate = true, pageSize = 10, pageSizes = [10, 25, 50], initialSort = null, cardView = true, className = "",
 }) {
   const [sort, setSort] = useState(initialSort);
   const [size, setSize] = useState(pageSize);
@@ -105,7 +107,7 @@ export default function DataTable({
                   </tr>
                 );
               }) : (
-                <tr><td colSpan={colSpan}><EmptyState compact icon={LuInbox} title={empty} /></td></tr>
+                <tr><td colSpan={colSpan}>{loading ? <Loader block label="Loading…" className="!py-10" /> : <EmptyState compact icon={LuInbox} title={empty} />}</td></tr>
               )}
             </tbody>
           </table>
@@ -156,7 +158,7 @@ export default function DataTable({
                 </div>
               );
             }) : (
-              <Card radius="xl" padding="none"><EmptyState compact icon={LuInbox} title={empty} /></Card>
+              <Card radius="xl" padding="none">{loading ? <Loader block label="Loading…" className="!py-10" /> : <EmptyState compact icon={LuInbox} title={empty} />}</Card>
             )}
           </div>
           {pager && <Card radius="xl" padding="none" className="mt-3 overflow-hidden">{pager}</Card>}

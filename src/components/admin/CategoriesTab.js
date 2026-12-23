@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";
+import { useRouter } from "next/navigation";
+import { LuEye, LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";
 import { useShop } from "@/lib/ShopContext";
 import { useConfirm } from "@/lib/ConfirmContext";
 import { CATEGORY_ICONS, CategoryIcon } from "@/lib/icons";
@@ -29,13 +30,14 @@ function CategoryForm({ category, onSubmit }) {
 
 export default function CategoriesTab() {
   const { categories, products, saveCategory, deleteCategory, toast } = useShop();
+  const router = useRouter();
   const [editing, setEditing] = useState(null);
   const confirm = useConfirm();
-  const save = (rec) => { saveCategory(rec); setEditing(null); toast("Category saved"); };
+  const save = async (rec) => { const r = await saveCategory(rec); if (r.ok) { setEditing(null); toast("Category saved"); } };
   const remove = async (c) => {
     const n = products.filter((p) => p.cat === c.id).length;
     if (n) return confirm.notice("Can't delete this category", `"${c.name}" still has ${n} ${n === 1 ? "product" : "products"}. Move or delete them first.`);
-    if (await confirm.delete(`Delete "${c.name}"?`, "This category will be removed. This cannot be undone.")) { deleteCategory(c.id); toast("Category deleted"); }
+    if (await confirm.delete(`Delete "${c.name}"?`, "This category will be removed. This cannot be undone.")) { const r = await deleteCategory(c.id); if (r.ok) toast("Category deleted"); }
   };
 
   const columns = [
@@ -45,7 +47,8 @@ export default function CategoriesTab() {
     {
       key: "actions", header: "", align: "right", nowrap: true,
       render: (c) => (
-        <div className="flex justify-end gap-1.5">
+        <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <Button variant="outline" size="sm" icon={LuEye} onClick={() => router.push(`/admin/categories/${c.id}`)}>View</Button>
           <Button variant="outline" size="sm" icon={LuPencil} onClick={() => setEditing(c)}>Edit</Button>
           <Button variant="danger" size="sm" icon={LuTrash2} aria-label={`Delete ${c.name}`} onClick={() => remove(c)} />
         </div>
@@ -56,7 +59,7 @@ export default function CategoriesTab() {
   return (
     <>
       <PageTitle action={<Button variant="primary" icon={LuPlus} onClick={() => setEditing({})}>Add category</Button>}>Categories</PageTitle>
-      <DataTable columns={columns} rows={categories} paginate={false} empty="No categories yet." />
+      <DataTable columns={columns} rows={categories} paginate={false} onRowClick={(c) => router.push(`/admin/categories/${c.id}`)} empty="No categories yet." />
       <Modal open={!!editing} onClose={() => setEditing(null)}>
         {editing && <CategoryForm key={editing.id || "new"} category={editing} onSubmit={save} />}
       </Modal>

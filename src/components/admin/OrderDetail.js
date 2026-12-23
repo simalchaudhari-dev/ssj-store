@@ -54,7 +54,7 @@ export default function OrderDetail({ orderId, onClose }) {
       </div>
 
       <Table head={["Item", "Rate", "Qty", "Amount"]} className="mt-4">
-        {o.items.map((i, k) => <tr key={k}><td>{i.name}</td><td>{fmt(i.price)}</td><td>{i.qty}</td><td>{fmt(i.price * i.qty)}</td></tr>)}
+        {o.items.map((i, k) => <tr key={k}><td>{i.name}{i.uuid && <small className="block font-mono text-[11px] text-mute" title="Product ID">{i.uuid}</small>}</td><td>{fmt(i.price)}</td><td>{i.qty}</td><td>{fmt(i.price * i.qty)}</td></tr>)}
         <tr><td colSpan={3} className="text-right text-mute">Subtotal</td><td>{fmt(subtotal)}</td></tr>
         <tr><td colSpan={3} className="text-right text-mute">Delivery</td><td>{o.deliveryFee ? fmt(o.deliveryFee) : "FREE"}</td></tr>
         <tr><td colSpan={3} className="text-right"><b>Total</b></td><td><b>{fmt(o.total)}</b></td></tr>
@@ -62,7 +62,7 @@ export default function OrderDetail({ orderId, onClose }) {
 
       <div className="flex flex-wrap justify-between gap-2 print:hidden">
         <Button variant="outline" icon={LuPrinter} onClick={() => window.print()}>Print</Button>
-        <Button variant="danger" icon={LuTrash2} onClick={async () => { if (await confirm.delete(`Delete order ${o.id}?`, `Order ${o.id} for ${o.customer} will be removed permanently. This cannot be undone.`)) { deleteOrder(o.id); toast("Order deleted"); onClose(); } }}>Delete order</Button>
+        <Button variant="danger" icon={LuTrash2} onClick={async () => { if (await confirm.delete(`Delete order ${o.id}?`, `Order ${o.id} for ${o.customer} will be removed permanently. This cannot be undone.`)) { const r = await deleteOrder(o.id); if (r.ok) { toast("Order deleted"); onClose(); } } }}>Delete order</Button>
       </div>
     </>
   );

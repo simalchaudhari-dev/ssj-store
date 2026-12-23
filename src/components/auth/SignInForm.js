@@ -1,30 +1,30 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { LuUser } from "react-icons/lu";
-import { DEMO_LOGIN, useAuth } from "@/lib/AuthContext";
+import { useAuth } from "@/lib/AuthContext";
 import { Button, Checkbox, Input, LinkButton, Note } from "../ui";
 import PasswordInput from "../ui/PasswordInput";
+import { ADMIN_CREDENTIALS } from "../admin/constants";
 import AuthShell from "./AuthShell";
 
 export default function SignInForm({ next = "" }) {
-  const { login, user, ready } = useAuth();
-  const router = useRouter();
+  const { login, loginAdmin } = useAuth();
   const [f, setF] = useState({ identifier: "", password: "", remember: true });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const target = next || "/account";
 
-  useEffect(() => { if (ready && user) router.replace(target); }, [ready, user, router, target]);
-
+  // After a successful login the auth pages' guard (GuestOnly) sends each role to its own panel.
   const submit = async (e) => {
     e.preventDefault();
-    setError(""); setBusy(true);
-    const r = await login(f);
+    setError("");
+    setBusy(true);
+    // Not an email or a mobile number -> it is the admin username.
+    const id = f.identifier.trim();
+    const isAdmin = !id.includes("@") && !/^\d{10}$/.test(id);
+    const r = isAdmin ? await loginAdmin({ username: id, password: f.password }) : await login(f);
     setBusy(false);
-    if (!r.ok) return setError(r.error);
-    router.push(target);
+    if (!r.ok) setError(r.error);
   };
 
   return (
@@ -41,8 +41,8 @@ export default function SignInForm({ next = "" }) {
         <Button variant="primary" size="lg" full loading={busy} disabled={!f.identifier || !f.password}>Log in</Button>
       </form>
       <Note>
-        <b>Demo account:</b> {DEMO_LOGIN.email} / {DEMO_LOGIN.password}{" "}
-        <LinkButton className="underline" onClick={() => setF({ ...f, identifier: DEMO_LOGIN.email, password: DEMO_LOGIN.password })}>Fill it in</LinkButton>
+        <b>Admin panel (testing):</b> {ADMIN_CREDENTIALS.user} / {ADMIN_CREDENTIALS.pass}{" "}
+        <LinkButton className="underline" onClick={() => setF({ ...f, identifier: ADMIN_CREDENTIALS.user, password: ADMIN_CREDENTIALS.pass })}>Fill it in</LinkButton>
       </Note>
     </AuthShell>
   );

@@ -3,6 +3,9 @@ node_modules
 .next
 out
 
+# generated Prisma client (created by `npm install` / `prisma generate`)
+/src/generated
+
 # Vercel and local environment files
 .vercel
 .env

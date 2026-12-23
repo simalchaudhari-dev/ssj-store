@@ -1,4 +1,6 @@
 "use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LuChevronLeft, LuChevronRight } from "react-icons/lu";
 
 /**
  * One component for every tab / filter / segmented control.
@@ -9,8 +11,29 @@
  *   "list"    - vertical list on desktop, scrolling chips on phones (category filter)
  * toggle: clicking the active item clears it (onChange("")), like a filter chip.
  * size: "md" | "sm" (segment only)
+ * arrows: rows that scroll sideways (pill, and list on phones) show small < > buttons when there is more to see. Default on; arrows={false} turns them off.
  */
-export default function Tabs({ items, value, onChange, variant = "pill", toggle = false, size = "md", label, className = "" }) {
+export default function Tabs({ items, value, onChange, variant = "pill", toggle = false, size = "md", label, arrows = true, className = "" }) {
+  const scroller = useRef(null);
+  const [edge, setEdge] = useState({ left: false, right: false });
+  const scrolls = arrows && variant !== "segment";
+
+  const measure = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    setEdge({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  }, []);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!scrolls || !el) return undefined;
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => { el.removeEventListener("scroll", measure); ro.disconnect(); };
+  }, [scrolls, measure, items.length]);
+  const nudge = (dir) => scroller.current?.scrollBy({ left: dir * scroller.current.clientWidth * 0.7, behavior: "smooth" });
+
   const pick = (k) => onChange(toggle && k === value ? "" : k);
   const roles = toggle || variant === "list" ? {} : { role: "tab" };
 
@@ -38,8 +61,8 @@ export default function Tabs({ items, value, onChange, variant = "pill", toggle 
     list: `flex shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold lg:w-full ${active ? "bg-brand text-white" : "bg-surface text-ink hover:bg-brand/10 lg:bg-transparent"}`,
   }[variant]);
 
-  return (
-    <div className={`${wrap} ${className}`} role={toggle || variant === "list" ? undefined : "tablist"} aria-label={label}>
+  const row = (
+    <div ref={scroller} className={`${wrap} ${className}`} role={toggle || variant === "list" ? undefined : "tablist"} aria-label={label}>
       {items.map((it) => {
         const active = it.key === value;
         return (
@@ -49,6 +72,17 @@ export default function Tabs({ items, value, onChange, variant = "pill", toggle 
           </button>
         );
       })}
+    </div>
+  );
+  if (!scrolls) return row;
+
+  const arrow = "absolute top-1/2 z-10 grid h-8 w-8 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-surface text-lg text-heading shadow-md ring-1 ring-line hover:bg-surface-3";
+  const hideOnDesktop = variant === "list" ? " lg:hidden" : "";
+  return (
+    <div className={`relative ${variant === "list" ? "lg:contents" : ""}`}>
+      {edge.left && <button type="button" aria-label="Scroll left" onClick={() => nudge(-1)} className={`${arrow} left-0${hideOnDesktop}`}><LuChevronLeft /></button>}
+      {row}
+      {edge.right && <button type="button" aria-label="Scroll right" onClick={() => nudge(1)} className={`${arrow} right-0${hideOnDesktop}`}><LuChevronRight /></button>}
     </div>
   );
 }

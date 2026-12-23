@@ -1,51 +1,124 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { SHOP_DATA } from "./data";
+import { useToast } from "./ToastContext";
 
+/*
+ * Shop data for the whole site. Products, categories, shop details and orders all come from the server API
+ * (which stores them in the Supabase database). Only the shopping cart lives in the browser.
+ *
+ *   public visitors : products (visible ones), categories, shop details
+ *   admin screens   : call enterAdmin() once after login -> also loads hidden products and every order
+ */
 const Ctx = createContext(null);
 export const useShop = () => useContext(Ctx);
 
-const KEY = "jss_next2_"; // bump to reload fresh demo data
-const load = (k, fallback) => {
-  try { const v = localStorage.getItem(KEY + k); if (v) return JSON.parse(v); } catch (e) {}
-  return fallback;
-};
+const CART_KEY = "jss_cart";
+const CATALOG_KEY = "jss_catalog_v1"; // last public catalogue, shown at once while the fresh one loads
+const readCatalogCache = () => { try { const c = JSON.parse(localStorage.getItem(CATALOG_KEY)); return c && Date.now() - c.t < 24 * 3600_000 ? c : null; } catch (e) { return null; } };
+const loadCart = () => { try { return JSON.parse(localStorage.getItem(CART_KEY)) || []; } catch (e) { return []; } };
+
+async function api(path, { method = "GET", body } = {}) {
+  try {
+    const res = await fetch(path, { method, credentials: "same-origin", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return { ok: true, status: res.status, data };
+    const err = data?.error || {};
+    return { ok: false, status: res.status, code: err.code, fields: err.fields, details: err.details, error: err.message || "Something went wrong. Please try again." };
+  } catch (e) {
+    return { ok: false, status: 0, error: "Could not reach the server. Check your connection and try again." };
+  }
+}
+
+/** All pages of a list endpoint (100 per request is the API limit). */
+async function fetchAll(path, maxPages = 30) {
+  const items = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const r = await api(`${path}${path.includes("?") ? "&" : "?"}limit=100&page=${page}`);
+    if (!r.ok) return { ok: false, error: r.error, status: r.status };
+    items.push(...r.data.items);
+    if (page >= r.data.totalPages) break;
+  }
+  return { ok: true, items };
+}
+
+// Static details are only the first paint / fallback; the real ones come from /api/shop
+const FALLBACK_SHOP = { ...SHOP_DATA.shop, delivery: { fee: 150, freeAbove: 5000 } };
 
 export function ShopProvider({ children }) {
-  const [products, setProducts] = useState(SHOP_DATA.products);
-  const [categories, setCategories] = useState(SHOP_DATA.categories);
-  const [orders, setOrders] = useState(SHOP_DATA.orders);
+  const [shop, setShop] = useState(FALLBACK_SHOP);
+  const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [orders, setOrders] = useState([]);
   const [cart, setCart] = useState([]); // [{id, qty}]
-  const [ready, setReady] = useState(false);
-  const [toastMsg, setToastMsg] = useState("");
-  const timer = useRef();
+  const [ready, setReady] = useState(false); // products + categories loaded
+  const [ordersReady, setOrdersReady] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const toast = useToast(); // shared notifications (see ToastContext)
+  const adminMode = useRef(false);
+  const shopLoaded = useRef(false);
 
-  // Load saved data after mount (keeps server and first client render identical)
-  useEffect(() => {
-    setProducts(load("products", SHOP_DATA.products));
-    setCategories(load("categories", SHOP_DATA.categories));
-    setOrders(load("orders", SHOP_DATA.orders));
-    setCart(load("cart", []));
+
+  /* ---- loading from the server ---- */
+  const fixImages = (items) => items.map((x) => (x.image && !/^(\/|https?:|data:|blob:)/.test(x.image) ? { ...x, image: "/" + x.image } : x)); // "images/x.jpg" must be absolute
+
+  /** Products only (after an order, a cancel...: only stock changed, so there is no need to fetch categories and shop again). */
+  const loadProducts = useCallback(async () => {
+    const admin = adminMode.current;
+    const p = await fetchAll(admin ? "/api/admin/products" : "/api/products");
+    if (admin !== adminMode.current) return null; // (null = superseded, not an error) admin mode was switched on while this (public) request was running: its answer is out of date
+    if (p.ok) setProducts(fixImages(p.items));
+    return p.ok;
+  }, []);
+
+  const loadCategories = useCallback(async () => {
+    const c = await api("/api/categories");
+    if (c.ok) setCategories(c.data.items);
+    return c.ok;
+  }, []);
+
+  /** Everything the store needs. The shop details are fetched once per page load, whatever happens afterwards. */
+  const loadCatalog = useCallback(async () => {
+    const [p, c, s] = await Promise.all([loadProducts(), loadCategories(), shopLoaded.current ? Promise.resolve(null) : api("/api/shop")]);
+    if (s?.ok) { shopLoaded.current = true; setShop({ ...SHOP_DATA.shop, ...s.data, currency: SHOP_DATA.shop.currency }); }
+    const failed = p === false || c === false; // p === null: the public request was superseded by the admin one, which loads on its own
+    setLoadError(failed ? "Could not load the catalogue. Please refresh the page." : "");
+    if (failed) toast.error("Could not load the catalogue. Please refresh the page.", { title: "Connection problem" });
     setReady(true);
+    return p && c;
+  }, [loadProducts, loadCategories, toast]);
+
+  const loadOrders = useCallback(async () => {
+    const o = await fetchAll("/api/admin/orders");
+    if (o.ok) setOrders(o.items);
+    setOrdersReady(true);
+    return o.ok;
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
-    try {
-      localStorage.setItem(KEY + "products", JSON.stringify(products));
-      localStorage.setItem(KEY + "categories", JSON.stringify(categories));
-      localStorage.setItem(KEY + "orders", JSON.stringify(orders));
-      localStorage.setItem(KEY + "cart", JSON.stringify(cart));
-    } catch (e) { /* storage full */ }
-  }, [products, categories, orders, cart, ready]);
+    // old versions kept products / orders / policies in the browser: they now live in the database, so drop the stale copies
+    try { Object.keys(localStorage).filter((k) => k.startsWith("jss_next2_") || k === "jss_policies" || k === "jss_users" || k === "jss_session").forEach((k) => localStorage.removeItem(k)); } catch (e) { /* ignore */ }
+    setCart(loadCart());
+    const cached = readCatalogCache();
+    if (cached) { setProducts(fixImages(cached.products)); setCategories(cached.categories); setShop((cur) => ({ ...cur, ...cached.shop })); setReady(true); }
+    loadCatalog();
+  }, [loadCatalog]);
 
-  const toast = useCallback((msg) => {
-    setToastMsg(msg);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setToastMsg(""), 1800);
-  }, []);
+  // keep a copy of the public catalogue for the next visit (never the admin list: it contains hidden products)
+  useEffect(() => {
+    if (!ready || adminMode.current || !products.length) return;
+    try { localStorage.setItem(CATALOG_KEY, JSON.stringify({ t: Date.now(), products, categories, shop })); } catch (e) { /* storage full */ }
+  }, [ready, products, categories, shop]);
 
-  /* ---- cart ---- */
+  useEffect(() => { try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (e) { /* storage full */ } }, [cart]);
+
+  /** Admin screens call this once the admin is logged in: loads hidden products and all orders. */
+  const enterAdmin = useCallback(async () => {
+    adminMode.current = true;
+    await Promise.all([loadCatalog(), loadOrders()]);
+  }, [loadCatalog, loadOrders]);
+
+  /* ---- cart (browser only) ---- */
   const addToCart = (id, n = 1) => {
     const p = products.find((x) => x.id === id);
     if (!p || p.stock <= 0) return;
@@ -63,53 +136,119 @@ export function ShopProvider({ children }) {
   const cartCount = cartLines.reduce((s, l) => s + l.qty, 0);
   const cartTotal = cartLines.reduce((s, l) => s + l.p.price * l.qty, 0);
 
-  /* info: { name, phone, email, address, city, pincode, notes, delivery, deliveryFee, payment, paymentStatus }
-     Card / UPI details are never passed in or stored – only the method label and status. */
-  const placeOrder = (info) => {
-    const id = "JSS" + (Math.max(1000, ...orders.map((o) => parseInt(o.id.replace(/\D/g, ""), 10) || 0)) + 1);
-    const deliveryFee = info.deliveryFee || 0;
-    setOrders((o) => [...o, {
-      id, userId: info.userId || "", date: new Date().toISOString(), customer: info.name, phone: info.phone, email: info.email || "",
-      address: [info.address, info.city, info.pincode].filter(Boolean).join(", "), notes: info.notes || "",
-      delivery: info.delivery, deliveryFee, payment: info.payment, paymentStatus: info.paymentStatus,
-      items: cartLines.map((l) => ({ id: l.id, name: l.p.name, price: l.p.price, qty: l.qty })),
-      subtotal: cartTotal, total: cartTotal + deliveryFee, status: "New",
-    }]);
-    setProducts((ps) => ps.map((p) => { const l = cartLines.find((x) => x.id === p.id); return l ? { ...p, stock: Math.max(0, p.stock - l.qty) } : p; }));
+  /*
+   * Places the order on the server (prices, stock and the delivery fee are re-checked there).
+   * info: { name, phone, email, notes, delivery, address, city, pincode, paymentId }
+   * Card / UPI details are never passed in or stored. Returns { ok: true, order, accessToken? } or { ok: false, error, fields?, details? }.
+   */
+  const placeOrder = async (info) => {
+    const r = await api("/api/orders", {
+      method: "POST",
+      body: {
+        items: cartLines.map((l) => ({ productId: l.id, qty: l.qty })),
+        customer: { name: info.name, phone: info.phone, email: info.email || "" },
+        delivery: info.delivery,
+        ...(info.delivery === "home" ? { address: { address: info.address, city: info.city, pincode: info.pincode } } : {}),
+        notes: info.notes || "",
+        payment: info.paymentId,
+      },
+    });
+    if (!r.ok) {
+      if (r.status === 409) loadProducts(); // stock changed: show the latest numbers
+      return r;
+    }
+    const { order, accessToken } = r.data;
+    if (accessToken) { try { sessionStorage.setItem(`jss_order_${order.id}`, accessToken); } catch (e) { /* private mode */ } }
     setCart([]);
-    return id;
+    loadProducts(); // stock went down
+    return { ok: true, order, accessToken };
   };
 
-  /* ---- admin ---- */
-  const saveProduct = (rec) => setProducts((ps) => rec.id
-    ? ps.map((p) => (p.id === rec.id ? { ...p, ...rec } : p))
-    : [...ps, { rating: 4.5, ...rec, id: Math.max(0, ...ps.map((p) => p.id)) + 1 }]);
-  const deleteProduct = (id) => { setProducts((ps) => ps.filter((p) => p.id !== id)); setCart((c) => c.filter((i) => i.id !== id)); };
-  const saveCategory = (rec) => setCategories((cs) => rec.id
-    ? cs.map((c) => (c.id === rec.id ? { ...c, ...rec } : c))
-    : [...cs, { ...rec, id: rec.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + (Date.now() % 1000) }]);
-  const deleteCategory = (id) => setCategories((cs) => cs.filter((c) => c.id !== id));
-  // Cancelling a real (non-seed) order puts its stock back; un-cancelling takes it out again.
-  const setOrderStatus = (id, status) => {
-    const o = orders.find((x) => x.id === id);
-    if (!o || o.status === status) return;
-    const toggled = (o.status === "Cancelled") !== (status === "Cancelled");
-    if (toggled && !o.seed) {
-      const sign = status === "Cancelled" ? 1 : -1;
-      setProducts((ps) => ps.map((p) => { const it = o.items.find((i) => i.id === p.id); return it ? { ...p, stock: Math.max(0, p.stock + sign * it.qty) } : p; }));
+  /* ---- admin: catalogue ---- */
+  const fail = (r) => { toast.error(r.error); return { ok: false, error: r.error, fields: r.fields }; };
+
+  /** rec without id = new product. Quick edits (stock, visibility) pass { id, stock } / { id, active }. */
+  const saveProduct = async (rec) => {
+    const { id, uuid, ...fields } = rec;
+    if (!id) {
+      const r = await api("/api/admin/products", { method: "POST", body: fields });
+      if (!r.ok) return fail(r);
+      setProducts((ps) => [...ps, ...fixImages([r.data.product])]); // add it here instead of fetching the whole list again
+      return { ok: true, product: r.data.product };
     }
-    setOrders((os) => os.map((x) => (x.id === id ? { ...x, status } : x)));
+    const before = products.find((p) => p.id === id);
+    setProducts((ps) => ps.map((p) => (p.id === id ? { ...p, ...fields } : p))); // show the change straight away
+    const r = await api(`/api/admin/products/${id}`, { method: "PATCH", body: fields });
+    if (!r.ok) { if (before) setProducts((ps) => ps.map((p) => (p.id === id ? before : p))); return fail(r); } // put the old values back, even when offline
+    setProducts((ps) => ps.map((p) => (p.id === id ? r.data.product : p)));
+    return { ok: true, product: r.data.product };
   };
-  const setOrderPayment = (id, paymentStatus) => setOrders((os) => os.map((o) => (o.id === id ? { ...o, paymentStatus } : o)));
-  const deleteOrder = (id) => setOrders((os) => os.filter((o) => o.id !== id));
-  const updateProducts = (ids, patch) => setProducts((ps) => ps.map((p) => (ids.includes(p.id) ? { ...p, ...patch } : p)));
-  const deleteProducts = (ids) => { setProducts((ps) => ps.filter((p) => !ids.includes(p.id))); setCart((c) => c.filter((i) => !ids.includes(i.id))); };
-  const resetAll = () => { setProducts(SHOP_DATA.products); setCategories(SHOP_DATA.categories); setOrders(SHOP_DATA.orders); setCart([]); };
+
+  const deleteProduct = async (id) => {
+    const r = await api(`/api/admin/products/${id}`, { method: "DELETE" });
+    if (!r.ok) return fail(r);
+    setProducts((ps) => ps.filter((p) => p.id !== id));
+    setCart((c) => c.filter((i) => i.id !== id));
+    return { ok: true };
+  };
+
+  const bulk = async (ids, action) => {
+    const r = await api("/api/admin/products/bulk", { method: "POST", body: { ids, action } });
+    if (!r.ok) return fail(r);
+    if (action === "delete") { setProducts((ps) => ps.filter((p) => !ids.includes(p.id))); setCart((c) => c.filter((i) => !ids.includes(i.id))); }
+    else setProducts((ps) => ps.map((p) => (ids.includes(p.id) ? { ...p, active: action === "show" } : p)));
+    return { ok: true };
+  };
+  const deleteProducts = (ids) => bulk(ids, "delete");
+  const updateProducts = (ids, patch) => bulk(ids, patch.active ? "show" : "hide");
+
+  const saveCategory = async (rec) => {
+    const { id, ...fields } = rec;
+    const r = id ? await api(`/api/admin/categories/${id}`, { method: "PATCH", body: fields }) : await api("/api/admin/categories", { method: "POST", body: fields });
+    if (!r.ok) return fail(r);
+    await loadCategories();
+    return { ok: true };
+  };
+  /** Admin > Settings. patch = any of name, tagline, address, phones, email, hours, acceptOrders, lowStockAt, deliveryFee, freeDeliveryAbove. */
+  const saveSettings = async (patch) => {
+    const r = await api("/api/admin/settings", { method: "PATCH", body: patch });
+    if (!r.ok) return fail(r);
+    const x = r.data.settings;
+    setShop((cur) => ({ ...cur, name: x.name, tagline: x.tagline, address: x.address, phones: x.phones, email: x.email, hours: x.hours, acceptOrders: x.acceptOrders, lowStockAt: x.lowStockAt, delivery: { fee: x.deliveryFee, freeAbove: x.freeDeliveryAbove } }));
+    return { ok: true };
+  };
+  const deleteCategory = async (id) => {
+    const r = await api(`/api/admin/categories/${id}`, { method: "DELETE" });
+    if (!r.ok) return fail(r);
+    setCategories((cs) => cs.filter((c) => c.id !== id));
+    return { ok: true };
+  };
+
+  /* ---- admin: orders (the server puts stock back when an order is cancelled) ---- */
+  const patchOrder = async (id, patch) => {
+    const before = orders.find((o) => o.id === id);
+    setOrders((os) => os.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+    const r = await api(`/api/admin/orders/${id}`, { method: "PATCH", body: patch });
+    if (!r.ok) { if (before) setOrders((os) => os.map((o) => (o.id === id ? before : o))); return fail(r); }
+    setOrders((os) => os.map((o) => (o.id === id ? r.data.order : o)));
+    if (patch.status) loadProducts(); // stock may have changed
+    return { ok: true };
+  };
+  const setOrderStatus = (id, status) => patchOrder(id, { status });
+  const setOrderPayment = (id, paymentStatus) => patchOrder(id, { paymentStatus });
+  const deleteOrder = async (id) => {
+    const r = await api(`/api/admin/orders/${id}`, { method: "DELETE" });
+    if (!r.ok) return fail(r);
+    setOrders((os) => os.filter((o) => o.id !== id));
+    return { ok: true };
+  };
+
+  // one stable object: only components that use changed data re-render when something else changes
+  const value = useMemo(() => ({ shop, products, categories, orders, ready, ordersReady, loadError, reload: loadCatalog, reloadOrders: loadOrders, enterAdmin, cartLines, cartCount, cartTotal, addToCart, changeQty, placeOrder, saveProduct, deleteProduct, saveCategory, saveSettings, deleteCategory, setOrderStatus, setOrderPayment, deleteOrder, updateProducts, deleteProducts, toast }), [shop, products, categories, orders, cart, ready, ordersReady, loadError, toast, loadCatalog, loadOrders]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <Ctx.Provider value={{ shop: SHOP_DATA.shop, products, categories, orders, cartLines, cartCount, cartTotal, addToCart, changeQty, placeOrder, saveProduct, deleteProduct, saveCategory, deleteCategory, setOrderStatus, setOrderPayment, deleteOrder, updateProducts, deleteProducts, resetAll, toast, ready }}>
+    <Ctx.Provider value={value}>
       {children}
-      <div className={`fixed bottom-6 left-1/2 z-[99] -translate-x-1/2 rounded-full bg-navy px-5 py-2.5 text-sm text-white transition-all duration-200 ${toastMsg ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-20 opacity-0"}`}>{toastMsg}</div>
     </Ctx.Provider>
   );
 }

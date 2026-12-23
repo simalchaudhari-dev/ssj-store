@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { LuImagePlus, LuUpload } from "react-icons/lu";
 import Button from "./Button";
 import Select from "./Select";
@@ -30,16 +30,31 @@ function toDataUrl(file) {
 /**
  * Controlled image field: live preview + choose from a list + upload your own.
  * value: image URL / data URL.  options: [{ value, label }].  onChange(newValue).
+ * uploadUrl: optional server endpoint (POST multipart "file" -> { url }), e.g. the Cloudinary upload API.
+ *   If it is not set up on the server (503) the picture is kept in the browser instead.
  */
-export default function ImagePicker({ label = "Image", value, onChange, options, onError }) {
+export default function ImagePicker({ label = "Image", value, onChange, options, onError, uploadUrl }) {
   const fileRef = useRef(null);
+  const [busy, setBusy] = useState(false);
   const known = options.some((o) => o.value === value);
 
   const upload = async (e) => {
     const file = e.target.files[0];
     e.target.value = ""; // allow picking the same file again
     if (!file) return;
-    try { onChange(await toDataUrl(file)); } catch (err) { onError?.(err.message); }
+    setBusy(true);
+    try {
+      if (uploadUrl) {
+        const body = new FormData();
+        body.set("file", file);
+        const res = await fetch(uploadUrl, { method: "POST", body, credentials: "same-origin" });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) { onChange(data.url); return; }
+        if (res.status !== 503) { onError?.(data?.error?.message || "Could not upload the picture."); return; }
+        // 503: online image storage is not set up on the server, so fall through to the browser copy
+      }
+      onChange(await toDataUrl(file));
+    } catch (err) { onError?.(err.message); } finally { setBusy(false); }
   };
 
   return (
@@ -56,8 +71,8 @@ export default function ImagePicker({ label = "Image", value, onChange, options,
           </Select>
           <div className="mt-2 flex items-center gap-2">
             <input ref={fileRef} type="file" accept="image/*" onChange={upload} className="hidden" />
-            <Button type="button" variant="outline" size="sm" icon={LuUpload} onClick={() => fileRef.current.click()}>Upload your own</Button>
-            <span className="text-xs text-mute">JPG or PNG</span>
+            <Button type="button" variant="outline" size="sm" icon={LuUpload} loading={busy} onClick={() => fileRef.current.click()}>{busy ? "Uploading…" : "Upload your own"}</Button>
+            <span className="text-xs text-mute">JPG, PNG or WebP, up to 5 MB</span>
           </div>
         </div>
       </Card>

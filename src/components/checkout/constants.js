@@ -2,7 +2,8 @@ import { LuSmartphone, LuCreditCard, LuLandmark, LuBanknote, LuStore } from "rea
 
 export const DELIVERY_FEE = 150;
 export const FREE_DELIVERY_ABOVE = 5000;
-export const deliveryFeeFor = (delivery, subtotal) => (delivery === "home" && subtotal < FREE_DELIVERY_ABOVE ? DELIVERY_FEE : 0);
+// rules come from the shop settings in the database ({ fee, freeAbove }); the numbers above are only a fallback
+export const deliveryFeeFor = (delivery, subtotal, rules = { fee: DELIVERY_FEE, freeAbove: FREE_DELIVERY_ABOVE }) => (delivery === "home" && subtotal < rules.freeAbove ? rules.fee : 0);
 
 export const BANKS = ["State Bank of India", "Bank of Baroda", "HDFC Bank", "ICICI Bank", "Axis Bank", "Punjab National Bank", "Kotak Mahindra Bank", "Union Bank of India"];
 

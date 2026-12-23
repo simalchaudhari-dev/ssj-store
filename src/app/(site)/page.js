@@ -1,5 +1,6 @@
 import { SHOP_DATA } from "@/lib/data";
 import HomeHero from "@/components/home/HomeHero";
+import TextRibbon from "@/components/home/TextRibbon";
 import StatsStrip from "@/components/home/StatsStrip";
 import CategoryGrid from "@/components/home/CategoryGrid";
 import AboutSection from "@/components/home/AboutSection";
@@ -14,6 +15,7 @@ export default function HomePage() {
   return (
     <>
       <HomeHero phone={shop.phones[0]} />
+      <TextRibbon />
       <StatsStrip brandCount={BRANDS.length} />
       <AboutSection />
       <CategoryGrid />

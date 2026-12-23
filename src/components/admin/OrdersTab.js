@@ -1,20 +1,20 @@
 "use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { LuDownload } from "react-icons/lu";
 import { useShop } from "@/lib/ShopContext";
-import { Button, Modal, SearchInput, Select, Tabs } from "../ui";
+import { Button, SearchInput, Select, Tabs } from "../ui";
 import PageTitle from "./PageTitle";
 import OrdersTable, { isPaid } from "./OrdersTable";
-import OrderDetail from "./OrderDetail";
 import { ORDER_STATUSES, formatDate } from "./constants";
 import { downloadCsv } from "./utils";
 
 export default function OrdersTab({ params = {} }) {
   const { orders } = useShop();
+  const router = useRouter();
   const [status, setStatus] = useState(params.status || "");
   const [pay, setPay] = useState("");
   const [q, setQ] = useState(params.q || "");
-  const [openId, setOpenId] = useState(params.open || null);
 
   const list = orders.filter((o) =>
     (!status || o.status === status) &&
@@ -43,9 +43,8 @@ export default function OrdersTab({ params = {} }) {
           </Select>
           <span className="text-sm text-mute">{list.length} {list.length === 1 ? "order" : "orders"}</span>
         </div>
-        <OrdersTable orders={list} onView={setOpenId} />
+        <OrdersTable orders={list} onView={(id) => router.push(`/admin/orders/${id}`)} />
       </div>
-      <Modal open={!!openId} onClose={() => setOpenId(null)} wide>{openId && <OrderDetail orderId={openId} onClose={() => setOpenId(null)} />}</Modal>
     </>
   );
 }

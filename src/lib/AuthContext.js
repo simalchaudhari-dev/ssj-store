@@ -1,157 +1,174 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { SHOP_DATA } from "./data";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useToast } from "./ToastContext";
 
 /*
- * DEMO authentication: accounts live in this browser's localStorage only.
- * Passwords are salted + hashed (never stored in plain text), but this is NOT real security –
- * a production site needs a server, a database and a proper auth service.
+ * Login through the server API. Two kinds of people, one role at a time:
+ *   role "customer": user object, store account pages (/api/auth/*)
+ *   role "admin":    admin object, admin panel (/api/admin/auth/*)
+ *   role null:       not logged in
+ * The session is an httpOnly cookie set by the server, so nothing secret is kept in the browser.
+ * Every method resolves to { ok: true, ... } or { ok: false, field?, error }.
  */
-const USERS_KEY = "jss_users";
-const SESSION_KEY = "jss_session";
-const MAX_TRIES = 5;
-const LOCK_MS = 30_000;
-
 export const DEMO_LOGIN = { email: "demo@jss.com", password: "demo1234" };
 
 const Ctx = createContext(null);
 export const useAuth = () => useContext(Ctx);
 
-const rand = (bytes = 8) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
-
-// cyrb53 fallback for plain-http origins (e.g. testing on a phone via LAN IP), where crypto.subtle is unavailable
-function weakHash(str) {
-  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-}
-async function hashPassword(password, salt) {
-  const text = `${salt}:${password}`;
-  if (globalThis.crypto?.subtle) {
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+async function call(path, { method = "GET", body } = {}) {
+  try {
+    const res = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return { ok: true, status: res.status, data };
+    const err = data?.error || {};
+    const field = err.fields ? Object.keys(err.fields)[0] : undefined;
+    return { ok: false, status: res.status, field, error: (field && err.fields[field]) || err.message || "Something went wrong. Please try again." };
+  } catch (e) {
+    return { ok: false, status: 0, error: "Could not reach the server. Check your connection and try again." };
   }
-  return weakHash(text);
 }
 
-const readUsers = () => { try { return JSON.parse(localStorage.getItem(USERS_KEY)) || []; } catch (e) { return []; } };
-const writeUsers = (u) => localStorage.setItem(USERS_KEY, JSON.stringify(u));
-const publicUser = (u) => (u ? { id: u.id, name: u.name, email: u.email, phone: u.phone, address: u.address || "", city: u.city || "", pincode: u.pincode || "", createdAt: u.createdAt } : null);
+// API field names -> the form field names the screens use
+const FIELD = { currentPassword: "current", newPassword: "next" };
+const fail = (r) => ({ ok: false, field: FIELD[r.field] || r.field, error: r.error });
 
-async function makeUser({ name, email, phone, password, ...extra }) {
-  const salt = rand(8);
-  return { id: "u" + Date.now().toString(36) + rand(3), name: name.trim(), email: email.trim().toLowerCase(), phone, salt, hash: await hashPassword(password, salt), createdAt: new Date().toISOString(), ...extra };
-}
+/*
+ * The real login is an httpOnly cookie the browser JavaScript cannot see. A small readable "jss_auth" flag marks
+ * "this browser has logged in", so a visitor who never logged in does not ask the server "who am I?" on every page load.
+ */
+const FLAG = "jss_auth";
+const hasFlag = () => typeof document !== "undefined" && document.cookie.split("; ").some((c) => c.startsWith(`${FLAG}=`));
+const setFlag = (remember) => { document.cookie = `${FLAG}=1; path=/; SameSite=Lax${remember ? "; max-age=2592000" : ""}`; };
+const clearFlag = () => { document.cookie = `${FLAG}=; path=/; max-age=0`; };
+const ADMIN_FLAG = "jss_admin_auth"; // same idea for the admin session (8 hours)
+const hasAdminFlag = () => typeof document !== "undefined" && document.cookie.split("; ").some((c) => c.startsWith(`${ADMIN_FLAG}=`));
+const setAdminFlag = () => { document.cookie = `${ADMIN_FLAG}=1; path=/; SameSite=Lax; max-age=28800`; };
+const clearAdminFlag = () => { document.cookie = `${ADMIN_FLAG}=; path=/; max-age=0`; };
 
 export function AuthProvider({ children }) {
-  const [users, setUsers] = useState([]);
-  const [sessionId, setSessionId] = useState(null);
+  const [user, setUser] = useState(null);
+  const [admin, setAdmin] = useState(null);
   const [ready, setReady] = useState(false);
-  const tries = useRef({}); // identifier -> { n, until }
-  const resets = useRef({}); // email -> { code, until }
+  const toast = useToast();
+  // server trouble, rate limits and lost connections are worth a notification; ordinary form mistakes stay next to the field
+  const alertIfServer = useCallback((r) => { if (!r.ok && (r.status === 0 || r.status >= 500)) toast.error(r.error, { title: "Server problem" }); else if (!r.ok && r.status === 429) toast.warning(r.error, { title: "Slow down" }); }, [toast]);
 
   useEffect(() => {
-    (async () => {
-      let list = readUsers();
-      if (!list.some((u) => u.email === DEMO_LOGIN.email)) {
-        // demo customer = the first customer in the demo order history, so "My orders" is not empty
-        const first = SHOP_DATA.orders[0];
-        list = [await makeUser({ name: first.customer, email: DEMO_LOGIN.email, phone: first.phone, password: DEMO_LOGIN.password, address: "Jhalod Road", city: "Limkheda", pincode: "389160" }), ...list];
-        writeUsers(list);
-      }
-      setUsers(list);
-      setSessionId(localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY));
-      setReady(true);
-    })();
+    let alive = true;
+    if (hasAdminFlag()) {
+      call("/api/admin/auth/me").then((r) => {
+        if (!alive) return;
+        if (!r.ok && r.status === 401) clearAdminFlag();
+        setAdmin(r.ok ? r.data.admin : null);
+        setReady(true);
+      });
+    } else if (hasFlag()) {
+      call("/api/auth/me").then((r) => {
+        if (!alive) return;
+        if (!r.ok && r.status === 401) clearFlag(); // the session ended (expired, or the password was reset)
+        setUser(r.ok ? r.data.user : null);
+        setReady(true);
+      });
+    } else {
+      setReady(true); // never logged in here: nothing to ask the server
+    }
+    return () => { alive = false; };
   }, []);
-
-  const save = (list) => { writeUsers(list); setUsers(list); };
-  const user = publicUser(users.find((u) => u.id === sessionId));
-
-  const startSession = (id, remember) => {
-    localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY);
-    (remember ? localStorage : sessionStorage).setItem(SESSION_KEY, id);
-    setSessionId(id);
-  };
 
   const register = useCallback(async ({ name, email, phone, password }) => {
-    const list = readUsers();
-    if (list.some((u) => u.email === email.trim().toLowerCase())) return { ok: false, field: "email", error: "An account with this email already exists." };
-    if (list.some((u) => u.phone === phone)) return { ok: false, field: "phone", error: "An account with this mobile number already exists." };
-    const u = await makeUser({ name, email, phone, password });
-    save([...list, u]);
-    startSession(u.id, true);
+    const r = await call("/api/auth/register", { method: "POST", body: { name, email, phone, password } });
+    if (!r.ok) { alertIfServer(r); return fail(r); }
+    setUser(r.data.user); setAdmin(null);
+    setFlag(true); clearAdminFlag();
+    toast.success(`Welcome, ${r.data.user.name.split(" ")[0]}! Your account is ready.`, { title: "Account created" });
     return { ok: true };
-  }, []);
+  }, [alertIfServer, toast]);
 
   const login = useCallback(async ({ identifier, password, remember }) => {
-    const key = identifier.trim().toLowerCase();
-    const t = tries.current[key] || { n: 0, until: 0 };
-    if (t.until > Date.now()) return { ok: false, error: `Too many attempts. Try again in ${Math.ceil((t.until - Date.now()) / 1000)} seconds.` };
-    const u = readUsers().find((x) => x.email === key || x.phone === key);
-    const good = u && (await hashPassword(password, u.salt)) === u.hash;
-    if (!good) {
-      t.n += 1;
-      if (t.n >= MAX_TRIES) { t.n = 0; t.until = Date.now() + LOCK_MS; }
-      tries.current[key] = t;
-      return { ok: false, error: "Incorrect email / mobile number or password." };
-    }
-    delete tries.current[key];
-    startSession(u.id, remember);
+    const r = await call("/api/auth/login", { method: "POST", body: { identifier: identifier.trim(), password, remember: !!remember } });
+    if (!r.ok) { alertIfServer(r); return { ok: false, error: r.error }; }
+    setUser(r.data.user); setAdmin(null);
+    setFlag(!!remember); clearAdminFlag();
+    toast.success(`Welcome back, ${r.data.user.name.split(" ")[0]}.`, { title: "Logged in" });
     return { ok: true };
-  }, []);
+  }, [alertIfServer, toast]);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY);
-    setSessionId(null);
-  }, []);
+  const logout = useCallback(async () => {
+    setUser(null);
+    clearFlag();
+    await call("/api/auth/logout", { method: "POST" });
+    toast.success("You have been logged out.", { title: "Logged out" });
+  }, [toast]);
+
+  /* Admin login (username + password). The server also ends any customer session in this browser. */
+  const loginAdmin = useCallback(async ({ username, password }) => {
+    const r = await call("/api/admin/auth/login", { method: "POST", body: { username: username.trim(), password } });
+    if (!r.ok) { alertIfServer(r); return { ok: false, status: r.status, error: r.status === 401 ? "Incorrect username or password." : r.error }; }
+    setAdmin(r.data.admin); setUser(null);
+    setAdminFlag(); clearFlag();
+    toast.success("Welcome to the admin panel.", { title: "Logged in" });
+    return { ok: true };
+  }, [alertIfServer, toast]);
+
+  /* The admin panel found a valid admin cookie this context did not know about (for example after an older login). */
+  const adoptAdmin = useCallback((a) => { setAdmin(a); setUser(null); setAdminFlag(); clearFlag(); }, []);
+
+  const logoutAdmin = useCallback(async () => {
+    setAdmin(null);
+    clearAdminFlag();
+    await call("/api/admin/auth/logout", { method: "POST" });
+    toast.success("You have been logged out.", { title: "Logged out" });
+  }, [toast]);
 
   const updateProfile = useCallback(async (patch) => {
-    const list = readUsers();
-    const me = list.find((u) => u.id === sessionId);
-    if (!me) return { ok: false, error: "You are signed out." };
-    const email = patch.email.trim().toLowerCase();
-    if (list.some((u) => u.id !== me.id && u.email === email)) return { ok: false, field: "email", error: "This email is used by another account." };
-    if (list.some((u) => u.id !== me.id && u.phone === patch.phone)) return { ok: false, field: "phone", error: "This mobile number is used by another account." };
-    save(list.map((u) => (u.id === me.id ? { ...u, name: patch.name.trim(), email, phone: patch.phone, address: patch.address.trim(), city: patch.city.trim(), pincode: patch.pincode } : u)));
+    const r = await call("/api/auth/me", { method: "PATCH", body: patch });
+    if (!r.ok) { alertIfServer(r); return fail(r); }
+    setUser(r.data.user);
     return { ok: true };
-  }, [sessionId]);
+  }, [alertIfServer]);
 
   const changePassword = useCallback(async ({ current, next }) => {
-    const list = readUsers();
-    const me = list.find((u) => u.id === sessionId);
-    if (!me || (await hashPassword(current, me.salt)) !== me.hash) return { ok: false, field: "current", error: "Current password is incorrect." };
-    const salt = rand(8);
-    const hash = await hashPassword(next, salt);
-    save(readUsers().map((u) => (u.id === me.id ? { ...u, salt, hash } : u)));
+    const r = await call("/api/auth/change-password", { method: "POST", body: { currentPassword: current, newPassword: next } });
+    if (!r.ok) { alertIfServer(r); return fail(r); }
     return { ok: true };
-  }, [sessionId]);
+  }, [alertIfServer]);
 
-  /* Forgot password (demo): there is no email service, so the 6-digit code is returned to the page and shown on screen. */
+  const changeAdminPassword = useCallback(async ({ current, next }) => {
+    const r = await call("/api/admin/auth/change-password", { method: "POST", body: { currentPassword: current, newPassword: next } });
+    if (!r.ok) { alertIfServer(r); return fail(r); }
+    return { ok: true };
+  }, [alertIfServer]);
+
+  /* Forgot password: the server emails a 6-digit code. `code` is only returned when no SMTP is set up and demo mode is on. */
   const requestReset = useCallback(async (email) => {
-    const key = email.trim().toLowerCase();
-    const exists = readUsers().some((u) => u.email === key);
-    if (!exists) return { ok: true, exists: false };
-    const code = String(100000 + Math.floor(Math.random() * 900000));
-    resets.current[key] = { code, until: Date.now() + 10 * 60_000 };
-    return { ok: true, exists: true, code };
-  }, []);
+    const r = await call("/api/auth/forgot-password", { method: "POST", body: { email: email.trim() } });
+    if (!r.ok) { alertIfServer(r); return { ok: false, error: r.error }; }
+    toast.info("If an account exists for that email, a 6-digit code has been sent.", { title: "Check your email" });
+    return { ok: true, code: r.data.demoCode || "" };
+  }, [alertIfServer, toast]);
 
-  const resetPassword = useCallback(async ({ email, code, password }) => {
-    const key = email.trim().toLowerCase();
-    const r = resets.current[key];
-    if (!r || r.until < Date.now() || r.code !== code.trim()) return { ok: false, field: "code", error: "That code is wrong or has expired." };
-    const list = readUsers();
-    const me = list.find((u) => u.email === key);
-    if (!me) return { ok: false, error: "Account not found." };
-    const salt = rand(8);
-    const hash = await hashPassword(password, salt);
-    save(list.map((u) => (u.id === me.id ? { ...u, salt, hash } : u)));
-    delete resets.current[key];
+  /* Step 2: check the emailed code. On success the server returns a one-time token for the "new password" step. */
+  const verifyCode = useCallback(async ({ email, code }) => {
+    const r = await call("/api/auth/verify-code", { method: "POST", body: { email: email.trim(), code: code.trim() } });
+    if (!r.ok) { alertIfServer(r); return { ok: false, error: r.error }; }
+    toast.success("Your email is verified. Choose a new password.", { title: "Code accepted" });
+    return { ok: true, token: r.data.resetToken };
+  }, [alertIfServer, toast]);
+
+  const resetPassword = useCallback(async ({ email, token, password }) => {
+    const r = await call("/api/auth/reset-password", { method: "POST", body: { email: email.trim(), resetToken: token, password } });
+    if (!r.ok) { alertIfServer(r); return { ok: false, field: r.field, error: r.error, expired: r.status === 422 && r.field !== "password" }; }
+    toast.success("Your password was changed. You can log in now.", { title: "Password updated" });
     return { ok: true };
-  }, []);
+  }, [alertIfServer, toast]);
 
-  return <Ctx.Provider value={{ user, ready, register, login, logout, updateProfile, changePassword, requestReset, resetPassword }}>{children}</Ctx.Provider>;
+  // one stable object: components only re-render when the login state really changes
+  const role = admin ? "admin" : user ? "customer" : null;
+  const value = useMemo(() => ({ user, admin, role, ready, register, login, logout, loginAdmin, logoutAdmin, adoptAdmin, updateProfile, changePassword, changeAdminPassword, requestReset, verifyCode, resetPassword }), [user, admin, role, ready, register, login, logout, loginAdmin, logoutAdmin, adoptAdmin, updateProfile, changePassword, changeAdminPassword, requestReset, verifyCode, resetPassword]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

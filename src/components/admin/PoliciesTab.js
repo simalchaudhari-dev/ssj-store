@@ -2,10 +2,10 @@
 import { useEffect, useState } from "react";
 import { LuArrowDown, LuArrowUp, LuEye, LuExternalLink, LuPencil, LuPlus, LuRotateCcw, LuSave, LuTrash2 } from "react-icons/lu";
 import { useShop } from "@/lib/ShopContext";
-import { usePolicies } from "@/lib/PolicyContext";
+import { usePolicies, usePolicyLoader } from "@/lib/PolicyContext";
 import { useConfirm } from "@/lib/ConfirmContext";
-import { DEFAULT_POLICIES, formatLongDate } from "@/lib/policies";
-import { Button, Card, Checkbox, IconButton, Input, Note, Tabs, Textarea } from "../ui";
+import { formatLongDate } from "@/lib/policies";
+import { Button, Card, Checkbox, IconButton, Input, Loader, Note, Tabs, Textarea } from "../ui";
 import PolicyBody from "../policy/PolicyBody";
 
 const PAGES = [
@@ -36,6 +36,7 @@ function SectionEditor({ index, total, section, onChange, onMove, onRemove }) {
 /* Admin > Policies: edit the Terms & Conditions and Privacy Policy pages shown on the website. */
 export default function PoliciesTab() {
   const { shop, toast } = useShop();
+  usePolicyLoader();
   const { policies, ready, savePolicy, resetPolicy } = usePolicies();
   const confirm = useConfirm();
   const [key, setKey] = useState("terms");
@@ -43,7 +44,7 @@ export default function PoliciesTab() {
   const [preview, setPreview] = useState(false);
 
   useEffect(() => { if (ready) setDrafts(clone(policies)); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!drafts) return <p className="py-10 text-center text-mute">Loading…</p>;
+  if (!drafts) return <Loader block label="Loading policies…" />;
 
   const page = PAGES.find((p) => p.key === key);
   const draft = drafts[key];
@@ -59,16 +60,19 @@ export default function PoliciesTab() {
     const s = draft.sections[i];
     if (await confirm.delete(`Delete section "${s.heading || i + 1}"?`, "It will be removed from this draft. It only goes live when you save.")) setDraft({ sections: draft.sections.filter((_, n) => n !== i) });
   };
-  const save = () => {
+  const save = async () => {
     if (draft.sections.some((s) => !s.heading.trim())) return toast("Every section needs a heading");
     if (!draft.title.trim()) return toast("Add a page title");
-    savePolicy(key, { ...clone(draft), title: draft.title.trim(), updatedAt: new Date().toISOString() });
+    const r = await savePolicy(key, { ...clone(draft), title: draft.title.trim() });
+    if (!r.ok) return toast(r.error);
+    setDrafts((d) => ({ ...d, [key]: clone(r.policy) })); // pick up the ids / date the server stored
     toast(`${page.label} saved`);
   };
   const reset = async () => {
     if (!(await confirm({ title: `Restore the default ${page.label}?`, message: "Your edits to this page will be replaced with the original sample text. This cannot be undone.", confirmText: "Restore default", tone: "danger" }))) return;
-    resetPolicy(key);
-    setDrafts({ ...drafts, [key]: clone(DEFAULT_POLICIES[key]) });
+    const r = await resetPolicy(key);
+    if (!r.ok) return toast(r.error);
+    setDrafts({ ...drafts, [key]: clone(r.policy) });
     toast("Default text restored");
   };
 

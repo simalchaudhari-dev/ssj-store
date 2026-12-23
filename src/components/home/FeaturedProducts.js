@@ -6,6 +6,7 @@ import { useSite } from "../site/SiteShell";
 import ProductCard from "../shop/ProductCard";
 import Container from "../ui/Container";
 import SectionHeading from "../ui/SectionHeading";
+import AnimatedContent from "../reactbits/AnimatedContent";
 
 export default function FeaturedProducts() {
   const { products, addToCart } = useShop();
@@ -18,9 +19,9 @@ export default function FeaturedProducts() {
           <SectionHeading eyebrow="Popular" title="Customer favourites" />
           <Link href="/shop" className="mb-8 inline-flex items-center gap-1.5 font-bold text-brand hover:underline">View all products <LuArrowRight /></Link>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <AnimatedContent stagger={0.08} distance={40} duration={0.6} className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {top.map((p) => <ProductCard key={p.id} product={p} onView={viewProduct} onAdd={addToCart} />)}
-        </div>
+        </AnimatedContent>
       </Container>
     </section>
   );

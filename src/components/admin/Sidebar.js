@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { IconButton } from "../ui";
-import { LuLayoutDashboard, LuPackage, LuTags, LuReceipt, LuUsers, LuFileText, LuStore, LuRotateCcw, LuLogOut, LuX } from "react-icons/lu";
+import { LuLayoutDashboard, LuPackage, LuTags, LuReceipt, LuUsers, LuFileText, LuSettings, LuStore, LuLogOut, LuX } from "react-icons/lu";
 
 export const ADMIN_TABS = [
   { key: "dash", label: "Dashboard", Icon: LuLayoutDashboard, group: "Overview" },
@@ -9,12 +9,13 @@ export const ADMIN_TABS = [
   { key: "cats", label: "Categories", Icon: LuTags, group: "Manage" },
   { key: "customers", label: "Customers", Icon: LuUsers, group: "Manage" },
   { key: "policies", label: "Policies", Icon: LuFileText, group: "Content" },
+  { key: "settings", label: "Settings", Icon: LuSettings, group: "System" },
 ];
 
 const ITEM = "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap px-4 py-2.5 text-left text-sm transition hover:bg-white/10";
 
 /* Fixed column on md+; on phones it is a slide-in drawer opened from the topbar menu button. */
-export default function Sidebar({ tab, onTab, badges = {}, open, onClose, onReset, onLogout }) {
+export default function Sidebar({ tab, onTab, badges = {}, open, onClose, onLogout }) {
   const groups = [...new Set(ADMIN_TABS.map((t) => t.group))];
   const pick = (fn) => () => { onClose(); fn(); };
   return (
@@ -35,8 +36,8 @@ export default function Sidebar({ tab, onTab, badges = {}, open, onClose, onRese
               <div className="px-4 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">{g}</div>
               {ADMIN_TABS.filter((t) => t.group === g).map(({ key, label, Icon }) => (
                 <button key={key} onClick={pick(() => onTab(key))} aria-current={tab === key ? "page" : undefined}
-                  className={`${ITEM} border-l-[3px] ${tab === key ? "border-gold bg-brand/90 text-white" : "border-transparent"}`}>
-                  <Icon className="text-lg" />{label}
+                  className={`${ITEM} group border-l-[3px] hover:pl-5 ${tab === key ? "border-gold bg-gradient-to-r from-brand to-brand/40 text-white shadow-[inset_0_0_24px_rgba(245,181,10,0.12)]" : "border-transparent"}`}>
+                  <Icon className={`text-lg transition-transform group-hover:scale-110 ${tab === key ? "text-gold" : ""}`} />{label}
                   {badges[key] > 0 && <span className="ml-auto rounded-full bg-gold px-2 text-xs font-bold text-neutral-900">{badges[key]}</span>}
                 </button>
               ))}
@@ -46,7 +47,6 @@ export default function Sidebar({ tab, onTab, badges = {}, open, onClose, onRese
 
         <div className="border-t border-white/10 py-2">
           <Link href="/" target="_blank" className={ITEM}><LuStore className="text-lg" />View store</Link>
-          <button className={ITEM} onClick={pick(onReset)}><LuRotateCcw className="text-lg" />Reset demo data</button>
           <button className={ITEM} onClick={pick(onLogout)}><LuLogOut className="text-lg" />Logout</button>
         </div>
       </aside>

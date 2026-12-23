@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { LuInfo, LuPrinter } from "react-icons/lu";
 import { useShop } from "@/lib/ShopContext";
-import { usePolicies } from "@/lib/PolicyContext";
+import { usePolicies, usePolicyLoader } from "@/lib/PolicyContext";
 import { formatLongDate } from "@/lib/policies";
 import { Button, Card, Container } from "../ui";
 import PolicyBody from "./PolicyBody";
@@ -12,6 +12,7 @@ const OTHER = { terms: { href: "/privacy", label: "Privacy Policy" }, privacy: {
 /* Public page for one policy (policyKey: "terms" | "privacy"): header band, table of contents, content. */
 export default function PolicyPage({ policyKey }) {
   const { shop } = useShop();
+  usePolicyLoader();
   const { policies } = usePolicies();
   const p = policies[policyKey];
   const other = OTHER[policyKey];

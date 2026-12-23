@@ -3,6 +3,12 @@
 /* dark: variant follows the .dark class on <html> (set by ThemeContext / the inline script in layout.js) */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Fonts: --font-ruluko / --font-tilt-neon are set on <html> by next/font in layout.js */
+@theme inline {
+  --font-sans: var(--font-ruluko), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+  --font-heading: var(--font-tilt-neon), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+}
+
 @theme {
   --color-brand: #0e7c86;
   --color-brand-dark: #0a5b63;
@@ -36,6 +42,14 @@ body {
   color: var(--color-ink);
 }
 
+/* Headings use Tilt Neon. It only has one weight, so never fake a bold on it (it would smear the letters). */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+  font-weight: 400 !important;
+  font-synthesis: none;
+  letter-spacing: 0.01em;
+}
+
 /* Screen only, so printing / saving as PDF is always light */
 @media screen {
   .dark {
@@ -67,6 +81,31 @@ body {
 @keyframes dialog-pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
 .dialog-fade { animation: dialog-fade 0.15s ease-out; }
 .dialog-pop { animation: dialog-pop 0.18s ease-out; }
+
+
+/* Decorative motion for the home page (all of it stops for visitors who prefer reduced motion) */
+@keyframes float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
+@keyframes float-blob { 0%, 100% { transform: translate(0, 0) scale(1); } 33% { transform: translate(24px, -18px) scale(1.08); } 66% { transform: translate(-18px, 14px) scale(0.95); } }
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+.float-y { animation: float-y 5s ease-in-out infinite; }
+.float-blob { animation: float-blob 14s ease-in-out infinite; }
+.spin-slow { animation: spin-slow 28s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .float-y, .float-blob, .spin-slow { animation: none; } }
+
+
+/* Admin pages fade and rise in when you switch sections */
+@keyframes page-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.page-in { animation: page-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) { .page-in { animation: none; } }
+
+/* Toast countdown bar */
+@keyframes toast-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* Brand logo marquee: the list is rendered twice and slides by exactly one copy, so it loops without a jump. */
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.marquee-track { display: flex; width: max-content; animation: marquee 40s linear infinite; }
+.marquee:hover .marquee-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .marquee-track { animation: none; } .marquee { overflow-x: auto; } }
 
 @page {
   size: A4;

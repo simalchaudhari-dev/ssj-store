@@ -6,7 +6,7 @@ import { LuArrowLeft, LuLoaderCircle, LuShoppingCart } from "react-icons/lu";
 import { useShop } from "@/lib/ShopContext";
 import { useAuth } from "@/lib/AuthContext";
 import { fmt } from "@/lib/data";
-import { Button, Container, EmptyState } from "../ui";
+import { Button, Container, EmptyState, Loader } from "../ui";
 import StepCard from "../ui/StepCard";
 import DeliveryDetails from "./DeliveryDetails";
 import DeliveryMethod from "./DeliveryMethod";
@@ -19,7 +19,7 @@ const EMPTY = { name: "", phone: "", email: "", address: "", city: "", pincode: 
 
 export default function CheckoutView() {
   const router = useRouter();
-  const { ready, cartLines, cartTotal, placeOrder } = useShop();
+  const { ready, cartLines, cartTotal, placeOrder, shop, toast } = useShop();
   const { user, ready: authReady } = useAuth();
   const [f, setF] = useState(EMPTY);
   const [delivery, setDelivery] = useState("home");
@@ -29,6 +29,7 @@ export default function CheckoutView() {
   const [bank, setBank] = useState("");
   const [errors, setErrors] = useState({});
   const [processing, setProcessing] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const placed = useRef(false);
   const prefilled = useRef(false);
 
@@ -39,7 +40,7 @@ export default function CheckoutView() {
     setF((cur) => ({ ...cur, name: cur.name || user.name, phone: cur.phone || user.phone, email: cur.email || user.email, address: cur.address || user.address, city: cur.city || user.city, pincode: cur.pincode || user.pincode }));
   }, [user]);
 
-  const deliveryFee = deliveryFeeFor(delivery, cartTotal);
+  const deliveryFee = deliveryFeeFor(delivery, cartTotal, shop.delivery);
   const method = PAYMENT_METHODS.find((m) => m.id === pay);
 
   const changeDelivery = (d) => {
@@ -55,19 +56,32 @@ export default function CheckoutView() {
       requestAnimationFrame(() => document.querySelector(".border-red-500")?.scrollIntoView({ behavior: "smooth", block: "center" }));
       return;
     }
+    setSubmitError("");
     setProcessing(true);
     if (method.online) await new Promise((r) => setTimeout(r, 1800)); // demo "payment gateway" delay
-    placed.current = true;
-    const id = placeOrder({
-      userId: user?.id,
-      name: f.name.trim(), phone: f.phone, email: f.email.trim(), notes: f.notes.trim(), delivery, deliveryFee,
-      address: delivery === "home" ? f.address.trim() : "Pickup from showroom", city: delivery === "home" ? f.city.trim() : "", pincode: delivery === "home" ? f.pincode : "",
-      payment: method.label, paymentStatus: method.online ? "Paid (demo)" : pay === "cod" ? "Pay on delivery" : "Pay at showroom",
+    placed.current = true; // the cart empties once the order is saved; do not show "cart is empty" meanwhile
+    const r = await placeOrder({
+      name: f.name.trim(), phone: f.phone, email: f.email.trim(), notes: f.notes.trim(), delivery,
+      address: f.address.trim(), city: f.city.trim(), pincode: f.pincode, paymentId: pay,
     });
-    router.push(`/order-confirmation?id=${id}`);
+    if (!r.ok) {
+      placed.current = false;
+      setProcessing(false);
+      // the server checks everything again: show its answers next to the right fields
+      const map = { "customer.name": "name", "customer.phone": "phone", "customer.email": "email", "address.address": "address", "address.city": "city", "address.pincode": "pincode" };
+      const fieldErrors = {};
+      for (const [k, v] of Object.entries(r.fields || {})) if (map[k]) fieldErrors[map[k]] = v;
+      setErrors(fieldErrors);
+      const problems = (r.details || []).map((d) => d.message).join(" ");
+      setSubmitError(problems || r.error);
+      toast.error(problems || r.error, { title: "Order not placed" });
+      return;
+    }
+    toast.success(`Order ${r.order.id} has been placed. We will call you to confirm.`, { title: "Thank you!" });
+    router.push(`/order-confirmation?id=${r.order.id}`);
   };
 
-  if (!ready) return <Container className="py-20 text-center text-mute">Loading…</Container>;
+  if (!ready) return <Container><Loader block label="Loading…" className="min-h-[40vh]" /></Container>;
   if (!cartLines.length && !placed.current) {
     return (
       <Container className="py-12">
@@ -86,6 +100,8 @@ export default function CheckoutView() {
       {user && <p className="mb-5 text-sm text-ink-2">Ordering as <b className="text-heading">{user.name}</b>.</p>}
       {!authReady && <div className="mb-5" />}
 
+      {shop.acceptOrders === false && <p role="alert" className="mb-4 rounded-lg bg-warn-bg px-4 py-3 text-sm font-semibold text-amber-700 dark:text-amber-300">We are not taking online orders right now. Please call us on {shop.phones?.[0]} or try again later.</p>}
+      {submitError && <p role="alert" className="mb-4 rounded-lg bg-danger-bg px-4 py-3 text-sm font-semibold text-danger">{submitError}</p>}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
         <div>
           <StepCard step={1} title="Delivery method"><DeliveryMethod value={delivery} onChange={changeDelivery} subtotal={cartTotal} /></StepCard>
@@ -94,7 +110,7 @@ export default function CheckoutView() {
             <PaymentMethod delivery={delivery} value={pay} onChange={(p) => { setPay(p); setErrors({}); }} upi={upi} setUpi={setUpi} card={card} setCard={setCard} bank={bank} setBank={setBank} errors={errors} />
           </StepCard>
         </div>
-        <OrderSummary lines={cartLines} subtotal={cartTotal} deliveryFee={deliveryFee} onPlace={submit} disabled={processing} payLabel={method.online ? `Pay ${fmt(cartTotal + deliveryFee)}` : "Place order"} />
+        <OrderSummary lines={cartLines} subtotal={cartTotal} deliveryFee={deliveryFee} onPlace={submit} disabled={processing || shop.acceptOrders === false} payLabel={method.online ? `Pay ${fmt(cartTotal + deliveryFee)}` : "Place order"} />
       </div>
 
       {processing && (

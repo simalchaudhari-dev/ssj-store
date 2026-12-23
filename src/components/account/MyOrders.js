@@ -1,22 +1,40 @@
 "use client";
+import { useEffect, useState } from "react";
 import { LuReceipt, LuRotateCcw, LuShoppingBag } from "react-icons/lu";
-import { useAuth } from "@/lib/AuthContext";
 import { useShop } from "@/lib/ShopContext";
 import { fmt } from "@/lib/data";
-import { Button, Card, EmptyState, StatusBadge } from "../ui";
+import { Button, Card, EmptyState, Loader, StatusBadge } from "../ui";
 import { useSite } from "../site/SiteShell";
 
 const when = (s) => new Date(s).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 
-/** orders that belong to the logged-in user (placed while logged in, or with the same mobile number) */
-export const ordersOf = (orders, user) =>
-  orders.filter((o) => o.userId === user.id || o.phone === user.phone).sort((a, b) => +new Date(b.date) - +new Date(a.date));
+/** The logged-in customer's own orders, newest first, from the server. */
+export function useMyOrders(userId) {
+  const [state, setState] = useState({ orders: [], loading: true, error: "" });
+  useEffect(() => {
+    let alive = true;
+    if (!userId) return undefined; // not logged in
+    (async () => {
+      try {
+        const all = [];
+        for (let page = 1; page <= 10; page++) {
+          const r = await fetch(`/api/orders?limit=100&page=${page}`, { credentials: "same-origin" });
+          if (!r.ok) throw new Error(String(r.status));
+          const d = await r.json();
+          all.push(...d.items);
+          if (page >= d.totalPages) break;
+        }
+        if (alive) setState({ orders: all, loading: false, error: "" });
+      } catch (e) { if (alive) setState({ orders: [], loading: false, error: "Could not load your orders. Please try again." }); }
+    })();
+    return () => { alive = false; };
+  }, [userId]);
+  return state;
+}
 
-export default function MyOrders() {
-  const { user } = useAuth();
-  const { orders, addToCart, toast } = useShop();
+export default function MyOrders({ orders: mine, loading, error }) {
+  const { addToCart, toast } = useShop();
   const { openCart } = useSite();
-  const mine = ordersOf(orders, user);
 
   const reorder = (o) => {
     o.items.forEach((i) => addToCart(i.id, i.qty));
@@ -24,6 +42,8 @@ export default function MyOrders() {
     openCart();
   };
 
+  if (loading) return <Loader block label="Loading your orders…" />;
+  if (error) return <p role="alert" className="rounded-lg bg-danger-bg px-4 py-3 text-sm text-danger">{error}</p>;
   if (!mine.length) {
     return (
       <EmptyState icon={LuShoppingBag} title="No orders yet" text="When you place an order it will show up here."
